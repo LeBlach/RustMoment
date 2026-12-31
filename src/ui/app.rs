@@ -128,6 +128,9 @@ pub struct App {
 impl App {
     pub fn new(ctx: Context, gpu: Gpu, hwnd: HWND, session: Option<Session>) -> Self {
         let cfg = Config::load();
+        // Taramadan önce okunur: yoksa ilk karede klip sayısı değişmiş görünür ve tarama baştan başlar
+        let shared = Shared::open();
+        let status = shared.as_ref().map(|s| s.read()).unwrap_or_default();
         let mut lib = Library::new(&ctx, &gpu);
         lib.only = session.as_ref().map(|s| s.clips.clone());
         lib.refresh(&ctx, &cfg.clips_dir);
@@ -155,8 +158,8 @@ impl App {
             hwnd: hwnd.0 as isize,
             saved: cfg.clone(),
             cfg,
-            shared: Shared::open(),
-            status: Status::default(),
+            shared,
+            status,
             alive: true,
             alive_at: Instant::now(),
             finding: None,
@@ -389,7 +392,7 @@ impl App {
             }
         }
         if self.lib.poll(&self.ctx) {
-            if let Some(v) = &mut self.picked {
+            if let Some(v) = self.picked.as_mut().filter(|_| !self.lib.loading) {
                 v.retain(|p| self.lib.clips.iter().any(|c| c.path == *p));
             }
             for c in &mut self.lib.clips {
@@ -592,7 +595,7 @@ impl App {
 
     /// Klipler sayfasının üstündeki süzgeçler: hepsi, favoriler ve sığdığı kadar oyun; kalanı menüde
     pub fn filters(&mut self, ui: &mut Ui) {
-        if !self.lib.games.iter().any(|g| g.0 == self.filter) {
+        if !self.lib.loading && !self.lib.games.iter().any(|g| g.0 == self.filter) {
             self.filter.clear();
         }
         let (mut pick, mut best) = (None, false);
